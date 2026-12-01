@@ -59,10 +59,10 @@ public class UsuarioController : Controller
             ModelState.AddModelError("Email", "Este Email já está cadastrado");
         }
 
-        // Valida campos especificos de aluno
+        // Valida campos especificos de aluno;
         if (model.TipoUsuario == "Aluno")
         {
-            // Valida se o campo está vazio ou se possui espaço em branco
+            // Valida se o campo está vazio ou se possui espaço em branco;
             if (string.IsNullOrWhiteSpace(model.Matricula))
             {
                 ModelState.AddModelError("Matricula", "Informe a matricula");
@@ -82,7 +82,7 @@ public class UsuarioController : Controller
                 ModelState.AddModelError("DataNascimento", "Informe a data de nascimento");
             }
 
-            // valida se a data cadastrada é maior do que atual
+            // valida se a data cadastrada é maior do que atual;
             else if (model.DataNascimento.Value >= DateOnly.FromDateTime(DateTime.Today))
             {
                 ModelState.AddModelError("DataNascimento", "Data de nascimento inválida");
@@ -95,5 +95,136 @@ public class UsuarioController : Controller
                 ModelState.AddModelError("IdCurso", "Selecione um curso válido");
             }
         }
+
+        // Valida os campos especificos do administrador;
+        if(model.TipoUsuario == "Administrador")
+        {
+            if(string.IsNullOrWhiteSpace(model.NIF))
+            {
+                ModelState.AddModelError("NIF", "Informe o NIF.");
+            }
+            else
+            {
+                bool nifExiste = await _context.Administrador.AnyAsync(n => n.NIF == model.NIF);
+
+                if(nifExiste)
+                {
+                    ModelState.AddModelError("NIF", "Este NIF já está cadastrado");
+                }
+            }
+        }
+
+        // Verificar a extensão da imagem;
+        if(model.Foto != null)
+        {
+            // Obtém a extensão do arquivo e converte para letras minusculas
+            var extensao = Path.GetExtension(model.Foto.FileName).ToLower();
+
+            string[] extensoesPermitidas = {".jpg", ".jpeg", ".png", "webp"};
+
+            // Verifica se a extensão do arquivo está entre as permitidas;
+            // Contains(extensão) - Verifica se determinado valor está dentro do array, retorna true or false;
+            if(!extensoesPermitidas.Contains(extensao))
+            {
+                ModelState.AddModelError("Foto", "Formato de imagem invalido");
+            }
+        }
+
+        // Verifica se existem erros de validação
+        if(!ModelState.IsValid)
+        {
+            // Temos que carregar os curso novamente, pois o viewbag não mantém os dados entre as requisições;
+            // Para preencher o select novamente, precisamos chamar CarregarCursos(); Novamente;
+            await CarregarCursos();
+            return View(model);
+        }
+
+        // cria um novo usuario
+        Usuario usuario = new Usuario
+        {
+            Nome = model.Nome,
+            Email = model.Email,
+            DataCadastro = DateTime.Now,
+            Excluido = false        
+        };
+
+        // Gera o hash da senha
+        usuario.Senha = _passwordHasher.HashPassword(usuario, model.Senha);
+
+        // Verifica se uma foto foi enviada
+
+        if(model.Foto != null)
+        {
+            // Define a pasta onde as fotos serão armazenadas
+            // _environment.WebRootPath: Retorna o caminho físico do pasta wwwroot
+            // Path.Combine(): Combina as partes do caminho, utilizando os separadores adequados do sistema operacional.
+            // "igms", "usuarios" São as subpastas onde as imagens sarão armazenadas.
+            var pasta = Path.Combine(_enviroment.WebRootPath, "igms", "usuarios");
+
+            // Cria a pasta caso ela não exista
+            Directory.CreateDirectory(pasta);
+
+            // Obtém a extensão da imagem (Que já validamos antes)
+            var extensao = Path.GetExtension(model.Foto.FileName).ToLower();
+
+            // Gera um nome unico para a imagem
+            var nomeArquivo = Guid.NewGuid().ToString() + extensao;
+
+            // Monta o caminho completo do arquivo
+            var caminho = Path.Combine(pasta, nomeArquivo);
+
+            // Salva a imagem
+            // FileStream(): Classe utilizada para operações de leitura e escrita em arquivos
+            // FileMode.Create: Cria um novo arquivo ou sobrescreve um arquivo existente 
+            using (var stream = new FileStream(caminho, FileMode.Create))
+            {
+                // CopyToAsync(stream): Copia o conteúdo da foto (que o usuario enviou: model.foto) enviada para o arquivo
+                await model.Foto.CopyToAsync(stream);
+            }
+
+            // Define o caminho da foto no banco de dados
+            usuario.CaminhoFoto = "/img/usuarios/" + nomeArquivo;
+        }
+
+        // Adiciona o usuario ao contexto
+        _context.Usuario.Add(usuario);
+
+        // Cria o registro especifico do aluno
+        if (model.TipoUsuario == "Aluno")
+        {
+            Aluno aluno = new Aluno
+            {
+                IdAlunoNavigation = usuario,
+                Matricula = model.Matricula!,
+                Celular = model.Celular,
+                DataNascimento = model.DataNascimento!.Value,
+                IdCurso = model.IdCurso!.Value,
+                EmailVerificado = false
+            };
+
+            _context.Aluno.Add(aluno);
+        }
+
+        // Cria o registro especifico do adm
+        if (model.TipoUsuario == "Administrador")
+        {
+            Administrador administrador = new Administrador
+            {
+                IdAdministradorNavigation = usuario,
+                NIF = model.NIF!,
+                NivelAcesso = 1
+            };
+
+            _context.Administrador.Add(administrador);
+        }
+
+        // Salva o usuario e seu respectivo perfil (adm ou Aluno)
+        await _context.SaveChangesAsync();
+
+        // Armazena uma mensagem temporaria de sucesso
+        // Podemos estilizar depois
+        TempData["Sucesso"] = "Usuario cadastrado com sucesso";
+
+        return RedirectToAction("Index");
     }
 }
