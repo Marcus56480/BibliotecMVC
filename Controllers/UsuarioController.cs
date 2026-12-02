@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using BibliotecMVC.ViewModels;
+using System.Security.Claims;
 
 namespace BibliotecMVC.Controllers;
 
@@ -159,7 +160,7 @@ public class UsuarioController : Controller
             // _environment.WebRootPath: Retorna o caminho físico do pasta wwwroot
             // Path.Combine(): Combina as partes do caminho, utilizando os separadores adequados do sistema operacional.
             // "igms", "usuarios" São as subpastas onde as imagens sarão armazenadas.
-            var pasta = Path.Combine(_enviroment.WebRootPath, "igms", "usuarios");
+            var pasta = Path.Combine(_enviroment.WebRootPath, "imgs", "usuarios");
 
             // Cria a pasta caso ela não exista
             Directory.CreateDirectory(pasta);
@@ -287,5 +288,40 @@ public class UsuarioController : Controller
 
         // Retorna a visualização da index (listagem de usuarios), com os usuarios encontrados (com filtro ou nõa);
         return View(usuarios);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Excluir(int id)
+    {
+        // Obtém o id do usuário autenticado
+        var idUsuarioLogado = User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        // Impede que o adm exlua a propria conta
+        if(idUsuarioLogado == id.ToString())
+        {
+            TempData["Erro"] = "Você não pode excluir sua propria conta";
+
+            return RedirectToAction("Index");
+        }
+        // Busca usuario pelo id
+        var usuario = await _context.Usuario.FirstOrDefaultAsync(u => u.IdUsuario == id);
+
+        // Verifica se o usuario existe
+        if(usuario == null)
+        {
+            return NotFound();
+        }
+
+        // Realiza a exclusão logica do usuario
+        usuario.Excluido = true;
+
+        // Salva a alteração no banco de dados
+        await _context.SaveChangesAsync();
+
+        // Define mensagem de sucesso 
+        TempData["Sucesso"] = "Usuario excluido com sucesso";
+
+        // Redireciona para a listagem de usuarios
+        return RedirectToAction("Index");
     }
 }
