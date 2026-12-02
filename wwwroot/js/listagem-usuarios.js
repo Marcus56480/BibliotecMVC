@@ -14,7 +14,7 @@ const numeroPagina = document.getElementById("pagina-atual");
 const informacaoPaginacao = document.getElementById("informacao-paginacao");
 
 // Define a quantidade de usuários por página.
-const usuariosPorPagina = 3;
+const usuariosPorPagina = 5;
 
 // Define a página inicial.
 let paginaAtual = 1;
