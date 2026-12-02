@@ -38,7 +38,7 @@ public class UsuarioController : Controller
     {
         // Carrega os cursos cadastrados
         await CarregarCursos();
-        
+
         // Retorna a view com uma view model vazia
         // por boas praticas. é legal retornar a view model para garantir que o model seja inicializado
         return View(new CadastrarUsuarioViewModel());
@@ -47,7 +47,7 @@ public class UsuarioController : Controller
     [HttpPost]
     public async Task<IActionResult> Cadastrar(CadastrarUsuarioViewModel model)
     {
-        if(model .TipoUsuario != "Aluno" && model.TipoUsuario != "Administrador")
+        if (model.TipoUsuario != "Aluno" && model.TipoUsuario != "Administrador")
         {
             ModelState.AddModelError("TipoUsuario", "Tipo de usuário inválido");
         }
@@ -97,9 +97,9 @@ public class UsuarioController : Controller
         }
 
         // Valida os campos especificos do administrador;
-        if(model.TipoUsuario == "Administrador")
+        if (model.TipoUsuario == "Administrador")
         {
-            if(string.IsNullOrWhiteSpace(model.NIF))
+            if (string.IsNullOrWhiteSpace(model.NIF))
             {
                 ModelState.AddModelError("NIF", "Informe o NIF.");
             }
@@ -107,7 +107,7 @@ public class UsuarioController : Controller
             {
                 bool nifExiste = await _context.Administrador.AnyAsync(n => n.NIF == model.NIF);
 
-                if(nifExiste)
+                if (nifExiste)
                 {
                     ModelState.AddModelError("NIF", "Este NIF já está cadastrado");
                 }
@@ -115,23 +115,23 @@ public class UsuarioController : Controller
         }
 
         // Verificar a extensão da imagem;
-        if(model.Foto != null)
+        if (model.Foto != null)
         {
             // Obtém a extensão do arquivo e converte para letras minusculas
             var extensao = Path.GetExtension(model.Foto.FileName).ToLower();
 
-            string[] extensoesPermitidas = {".jpg", ".jpeg", ".png", "webp"};
+            string[] extensoesPermitidas = { ".jpg", ".jpeg", ".png", "webp" };
 
             // Verifica se a extensão do arquivo está entre as permitidas;
             // Contains(extensão) - Verifica se determinado valor está dentro do array, retorna true or false;
-            if(!extensoesPermitidas.Contains(extensao))
+            if (!extensoesPermitidas.Contains(extensao))
             {
                 ModelState.AddModelError("Foto", "Formato de imagem invalido");
             }
         }
 
         // Verifica se existem erros de validação
-        if(!ModelState.IsValid)
+        if (!ModelState.IsValid)
         {
             // Temos que carregar os curso novamente, pois o viewbag não mantém os dados entre as requisições;
             // Para preencher o select novamente, precisamos chamar CarregarCursos(); Novamente;
@@ -145,7 +145,7 @@ public class UsuarioController : Controller
             Nome = model.Nome,
             Email = model.Email,
             DataCadastro = DateTime.Now,
-            Excluido = false        
+            Excluido = false
         };
 
         // Gera o hash da senha
@@ -153,7 +153,7 @@ public class UsuarioController : Controller
 
         // Verifica se uma foto foi enviada
 
-        if(model.Foto != null)
+        if (model.Foto != null)
         {
             // Define a pasta onde as fotos serão armazenadas
             // _environment.WebRootPath: Retorna o caminho físico do pasta wwwroot
@@ -226,5 +226,66 @@ public class UsuarioController : Controller
         TempData["Sucesso"] = "Usuario cadastrado com sucesso";
 
         return RedirectToAction("Index");
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Index(string? busca, int? idCurso, string? tipoUsuario, bool? excluido)
+    {
+        // Cria a consulta dos usuários e seus relacionamento (JOIN)
+        var consulta = _context.Usuario
+        // Carrega os dados do curso associado do aluno 
+        // Include: Carrega um relacionamento direto da entidade principal (Usuario)
+            .Include(u => u.Aluno)
+            // ThenInclude(): Carrega um relacionamento da entidade incluida anteriormenre (aluno)
+            .ThenInclude(a => a!.IdCursoNavigation)
+            .Include(u => u.Administrador)
+            // AsQueryable(): Permite construit a consulta antes de executá-la
+            // Possibilita adicionar filtros, ordenações e outras condições antes da busca no banco de dados;
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(busca))
+        {
+            consulta = consulta.Where(u => u.Nome.Contains(busca) || u.Email.Contains(busca) || (u.Aluno != null && u.Aluno.IdCursoNavigation.Nome.Contains(busca)));
+        }
+
+        // Filtra pelo curso selecionado;
+        if (idCurso.HasValue)
+        {
+            consulta = consulta.Where(u => u.Aluno != null && u.Aluno.IdCurso == idCurso.Value);
+        }
+
+        // Filtra pelo tipo de usuario;
+        if (tipoUsuario == "Aluno")
+        {
+            consulta = consulta.Where(u => u.Aluno != null);
+        }
+
+        else if (tipoUsuario == "Administrador")
+        {
+            consulta = consulta.Where(u => u.Administrador != null);
+        }
+
+        // Filtra pelo status do usuario;
+        if (excluido.HasValue)
+        {
+            consulta = consulta.Where(u => u.Excluido == excluido.Value);
+        }
+
+        // Carrega os cursos disponiveis para o filtro;
+        await CarregarCursos();
+
+        // Mantém os valores preenchidos nos campos de busca e filtros;
+        ViewBag.busca = busca;
+        ViewBag.IdCurso = idCurso;
+        ViewBag.TipoUsuario = tipoUsuario;
+        ViewBag.Excluido = excluido;
+
+        // Executa a consulta e ordena os usuários pelo nome;
+        var usuarios = await consulta
+            .OrderBy(u => u.Nome)
+            .ToListAsync();
+
+        // Retorna a visualização da index (listagem de usuarios), com os usuarios encontrados (com filtro ou nõa);
+        return View(usuarios);
     }
 }
